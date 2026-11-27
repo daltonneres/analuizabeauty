@@ -742,7 +742,11 @@ async function buscarHistoricoPorTelefone(telefone, nome) {
 async function oferecerRepetirAtendimento() {
   try {
     const telefone = String(answers[questions[1]] || "").replace(/\D/g, "").replace(/^55(?=\d{10,11}$)/, "");
-    const agendamentos = await buscarHistoricoPorTelefone(telefone, answers[questions[0]]);
+    // Limite de 5 s: se o Firestore demorar, segue o fluxo normal em vez de travar o chat
+    const agendamentos = await Promise.race([
+      buscarHistoricoPorTelefone(telefone, answers[questions[0]]),
+      new Promise((_, rejeitar) => setTimeout(() => rejeitar(new Error("Tempo esgotado ao consultar o histórico")), 5000))
+    ]);
     if (!agendamentos.length) return false;
     return iniciarFluxoRecorrente({ nome: answers[questions[0]], telefone, agendamentos });
   } catch (erro) {
@@ -1447,7 +1451,7 @@ async function sendToWhatsAppAndFirestore() {
       transacao.set(agendamentoRef, dados);
     });
 
-    const telefone = "554699401775";
+    const telefone = "5546999401775";
     const linkZap = linkWhatsApp(telefone, mensagem);
     if (janelaWhatsApp) janelaWhatsApp.location.href = linkZap;
     limparEstadoSalvo();
@@ -1497,6 +1501,7 @@ sendBtn.addEventListener('click', async () => {
   userInput.value = '';
   step++;
   if (respondendoTelefone) {
+    clearTimeout(inactivityTimer); // não reinicia o chat enquanto consulta o histórico
     const reconhecida = await oferecerRepetirAtendimento();
     if (!reconhecida) {
       clienteRecorrente = false;
@@ -1674,7 +1679,7 @@ function renderizarAgendamentosCliente() {
           const pedido={nome:identidadeCliente.nome,telefone:identidadeCliente.telefone,tipo:"reagendamento",dataAtual:String(ag.data||""),dataDesejada:inputData.value,horarioDesejado:inputHora.value,mensagem:`Pedido para o atendimento ${ag.procedimento||""} de ${dataCliente(ag.data)} às ${ag.horario||""}.`,status:"aguardando",criadoEm:new Date().toISOString()};
           await addDoc(collection(db,"solicitacoesCliente"),pedido);
           const texto=`Olá, Ana! Registrei um pedido de reagendamento pelo site.\n\nCliente: ${identidadeCliente.nome}\nTelefone: ${identidadeCliente.telefone}\nAtendimento atual: ${dataCliente(ag.data)} às ${ag.horario||""}\nNova preferência: ${dataCliente(inputData.value)} às ${inputHora.value}\n\nAguardo a confirmação da disponibilidade.`;
-          const link=linkWhatsApp("554699401775", texto);
+          const link=linkWhatsApp("5546999401775", texto);
           if(janela) janela.location.href=link;
           msg.textContent="Pedido registrado. Envie a mensagem no WhatsApp para a Ana confirmar o novo horário.";
           if(!janela){const a=document.createElement("a");a.href=link;a.target="_blank";a.rel="noopener noreferrer";a.textContent="Abrir WhatsApp";msg.append(" ",a);}
@@ -1688,7 +1693,7 @@ function renderizarAgendamentosCliente() {
           const pedido={nome:identidadeCliente.nome,telefone:identidadeCliente.telefone,tipo:"cancelamento",dataAtual:String(ag.data||""),dataDesejada:"",horarioDesejado:"",mensagem:`Pedido de cancelamento do atendimento ${ag.procedimento||""} de ${dataCliente(ag.data)} às ${ag.horario||""}.`,status:"aguardando",criadoEm:new Date().toISOString()};
           await addDoc(collection(db,"solicitacoesCliente"),pedido);
           const texto=`Olá, Ana! Registrei um pedido de cancelamento pelo site.\n\nCliente: ${identidadeCliente.nome}\nTelefone: ${identidadeCliente.telefone}\nAtendimento: ${dataCliente(ag.data)} às ${ag.horario||""}\n\nPor favor, confirme o recebimento do pedido.`;
-          const link=linkWhatsApp("554699401775", texto);
+          const link=linkWhatsApp("5546999401775", texto);
           if(janela) janela.location.href=link;
           if(!janela){statusPedido.textContent="Pedido registrado. ";const a=document.createElement("a");a.href=link;a.target="_blank";a.rel="noopener noreferrer";a.textContent="Abrir WhatsApp";statusPedido.appendChild(a);}
           else statusPedido.textContent="Pedido registrado e WhatsApp aberto para enviar à Ana.";
@@ -1782,6 +1787,7 @@ document.addEventListener("DOMContentLoaded", () => {
   const popup = document.getElementById("popupAviso");
   const fechar = document.getElementById("fecharPopup");
   const entendi = document.getElementById("entendiPopup");
+  if (!popup || !fechar || !entendi) return; // pop-up não existe nesta página
 
   // abre popup após 1 segundo
   setTimeout(() => {
