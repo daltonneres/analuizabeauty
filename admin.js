@@ -3498,18 +3498,37 @@ async function salvarNovoAtendimento() {
   // Abre a janela agora (antes dos awaits) para o navegador não bloquear o WhatsApp
   const cobrar = sinal?.modo === "pedir" && !!telDigitosManual(telefone);
   const janelaWhats = cobrar ? window.open("about:blank", "_blank") : null;
+  let agendamentoCriado = null;
+  let ocupacaoCriada = null;
 
   try {
-    const agendamentoRef = await addDoc(collection(db, "agendamentos"), {
+    agendamentoCriado = await addDoc(collection(db, "agendamentos"), {
       nome, telefone, telefoneBusca: telefone.replace(/\D/g, "").replace(/^55(?=\d{10,11}$)/, ""), data, periodo, horario, procedimento,
       formaPagamento, valor, desconto, observacoes: obs, tempoMedioMinutos, concluido: false, ...dadosSinal
     });
-    const slotId = await adicionarHorarioOcupado(data, horario, agendamentoRef.id, prazo ? prazo.toISOString() : null);
-    if (slotId) await updateDoc(doc(db, "agendamentos", agendamentoRef.id), { slotId });
+    ocupacaoCriada = await adicionarHorarioOcupado(data, horario, agendamentoCriado.id, prazo ? prazo.toISOString() : null);
+    if (!ocupacaoCriada) throw new Error("Não foi possível reservar o horário deste atendimento.");
+    await updateDoc(doc(db, "agendamentos", agendamentoCriado.id), { slotId: ocupacaoCriada });
   } catch (e) {
-    if (janelaWhats && !janelaWhats.closed) janelaWhats.close();
-    console.error("Erro ao salvar o atendimento:", e);
-    alert("Não foi possível salvar o atendimento. Verifique a conexão e tente novamente.");
+    if (ocupacaoCriada) {
+      await deleteDoc(doc(db, "horariosOcupados", ocupacaoCriada)).catch((erroRollback) => {
+        console.error("Não foi possível liberar o horário do atendimento incompleto:", erroRollback);
+      });
+    }
+    if (agendamentoCriado) {
+      await deleteDoc(doc(db, "agendamentos", agendamentoCriado.id)).catch((erroRollback) => {
+        console.error("Não foi possível desfazer o atendimento incompleto:", erroRollback);
+      });
+    }
+    if (janelaWhats && !janelaWhats.closed) {
+      const referencia = `ATD-${Date.now().toString(36).toUpperCase()}`;
+      janelaWhats.document.title = "Não foi possível preparar o atendimento";
+      janelaWhats.document.body.innerHTML = `<main style="font:16px/1.6 system-ui,sans-serif;max-width:620px;margin:12vh auto;padding:24px;color:#333"><h1 style="color:#556b2f">Não foi possível concluir este atendimento</h1><p>O atendimento não foi salvo por completo e o WhatsApp não foi aberto. Volte ao painel e tente novamente.</p><p>Se acontecer de novo, envie esta referência para o suporte: <strong>${referencia}</strong></p></main>`;
+      console.error(`Falha ao criar atendimento (${referencia}):`, e);
+    } else {
+      console.error("Erro ao salvar o atendimento:", e);
+    }
+    alert("Não foi possível concluir o atendimento. A aba aberta mostra uma referência para informar ao suporte. Volte ao painel e tente novamente.");
     return;
   }
 

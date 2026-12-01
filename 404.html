@@ -1,0 +1,55 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="robots" content="noindex">
+  <title>Página não encontrada — Ana Luiza Fernandes Makeup</title>
+  <link rel="icon" href="favicon.png" type="image/png">
+  <link href="https://fonts.googleapis.com/css2?family=Great+Vibes&family=Cormorant+Garamond:wght@400;600&family=Jost:wght@400;500;600&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="paginas.css">
+  <style>
+    .erro-pagina { min-height: 72vh; display: grid; place-items: center; padding-top: 48px; padding-bottom: 48px; }
+    .erro-cartao { width: min(100%, 680px); padding: clamp(28px, 6vw, 56px); border: 1px solid rgba(184,149,43,.45); border-radius: 24px; background: #fff; text-align: center; box-shadow: 0 18px 50px rgba(63,81,34,.09); }
+    .erro-numero { color: var(--ouro-dk); font: 600 clamp(4rem, 15vw, 7rem)/.9 var(--display); }
+    .erro-cartao h1 { margin-top: 16px; color: var(--verde); font: 600 clamp(2rem, 6vw, 3rem)/1.1 var(--display); }
+    .erro-cartao p { margin: 14px auto 0; max-width: 490px; color: var(--soft); }
+    .erro-acoes { display: flex; flex-wrap: wrap; justify-content: center; gap: 12px; margin-top: 26px; }
+    .erro-referencia { margin-top: 28px !important; padding: 12px; border-radius: 12px; background: var(--off); font-size: .9rem; overflow-wrap: anywhere; }
+    .erro-feedback { min-height: 1.5em; margin-top: 8px !important; font-size: .88rem; }
+    @media (max-width: 560px) { .erro-acoes { flex-direction: column; } .erro-acoes .btn { justify-content: center; } }
+  </style>
+</head>
+<body>
+  <header class="topo"><div class="wrap"><a class="logo" href="index.html">Ana Luiza</a></div></header>
+  <main class="wrap erro-pagina">
+    <section class="erro-cartao" aria-labelledby="tituloErro">
+      <div class="erro-numero" aria-hidden="true">404</div>
+      <h1 id="tituloErro">Não encontramos esta página</h1>
+      <p>O endereço pode ter mudado ou estar incompleto. Você pode voltar ao início ou copiar os dados desta tela para enviar à Ana.</p>
+      <div class="erro-acoes">
+        <a class="btn" href="index.html">Voltar ao início</a>
+        <button class="btn contorno" id="copiarErro" type="button">Copiar dados do erro</button>
+      </div>
+      <p class="erro-referencia">Referência: <strong id="referenciaErro"></strong><br>Endereço: <span id="enderecoErro"></span></p>
+      <p class="erro-feedback" id="feedbackErro" role="status" aria-live="polite"></p>
+    </section>
+  </main>
+  <script>
+    const referencia = `PAG-${Date.now().toString(36).toUpperCase()}`;
+    const endereco = `${location.pathname}${location.search}`;
+    document.getElementById("referenciaErro").textContent = referencia;
+    document.getElementById("enderecoErro").textContent = endereco;
+    document.getElementById("copiarErro").addEventListener("click", async () => {
+      const relatorio = `Erro 404 no site Ana Luiza Fernandes Makeup\nReferência: ${referencia}\nEndereço: ${location.href}\nHorário: ${new Date().toLocaleString("pt-BR")}`;
+      const feedback = document.getElementById("feedbackErro");
+      try {
+        await navigator.clipboard.writeText(relatorio);
+        feedback.textContent = "Dados copiados. Agora é só colar na mensagem para a Ana.";
+      } catch {
+        feedback.textContent = `Anote a referência ${referencia} e envie o endereço que aparece acima para a Ana.`;
+      }
+    });
+  </script>
+</body>
+</html>
