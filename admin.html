@@ -270,6 +270,30 @@
       <span class="close" id="fecharDisponibilidade">&times;</span>
       <h2>📅 Disponibilidade de Atendimento</h2>
 
+      <h3 class="disp-subtitulo">Agenda do dia: bloquear ou liberar</h3>
+      <p class="disp-dica">Escolha uma data e toque num horário para bloquear ou liberar. Horários agendados aparecem como ocupados e voltam a ficar livres sozinhos quando o atendimento é cancelado ou excluído. Depois, se precisar, é só bloqueá-los de novo aqui.</p>
+      <div class="cal-disp">
+        <div class="cal-disp-topo">
+          <button type="button" id="calDispAnt" aria-label="Mês anterior">‹</button>
+          <strong id="calDispTitulo"></strong>
+          <button type="button" id="calDispProx" aria-label="Próximo mês">›</button>
+        </div>
+        <div class="cal-disp-sem"><span>Dom</span><span>Seg</span><span>Ter</span><span>Qua</span><span>Qui</span><span>Sex</span><span>Sáb</span></div>
+        <div id="calDispDias" class="cal-disp-dias"></div>
+        <div class="cal-disp-legenda">
+          <span><i class="passado"></i> Já passou</span>
+          <span><i class="atend"></i> Com atendimento</span>
+          <span><i class="livre"></i> Livre</span>
+          <span><i class="bloq"></i> Bloqueado</span>
+        </div>
+      </div>
+      <div class="disp-bloqueio-linha">
+        <input type="date" id="agendaDiaData">
+        <button id="btnToggleDia" class="btnPerigo" style="display:none"></button>
+      </div>
+      <p id="agendaDiaResumo" class="disp-dica" role="status"></p>
+      <div id="agendaDiaGrade" class="agenda-dia-grade"></div>
+
       <h3 class="disp-subtitulo">Dias da semana em que atende</h3>
       <div class="disp-dias-semana" id="diasSemanaContainer">
         <label><input type="checkbox" class="chkDiaSemana" data-dia="0" checked> Dom</label>
@@ -1014,6 +1038,36 @@ table {
 .disp-lista-bloqueios button:hover {
   background: var(--dourado-dk);
 }
+
+.disp-dica { font-size: .82rem; color: #666; margin: 0 0 8px; }
+.agenda-dia-grade { display: grid; grid-template-columns: repeat(auto-fill, minmax(112px, 1fr)); gap: 8px; margin-bottom: 10px; }
+.slot-dia { border: 1px solid rgba(85,107,47,.45); background: #f1f7ea; color: var(--verde); border-radius: 12px; padding: 8px 6px; font-size: .85rem; font-weight: 600; cursor: pointer; line-height: 1.25; }
+.slot-dia small { display: block; font-weight: 400; font-size: .72rem; margin-top: 2px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.slot-dia.bloqueado { background: #fbe3e3; border-color: #c0392b; color: #8e2a20; }
+.slot-dia.ocupado { background: #eceff3; border-color: #aab; color: #555; cursor: not-allowed; }
+.slot-dia:disabled { opacity: .75; }
+.slot-dia:not(:disabled):hover { filter: brightness(.96); }
+
+.cal-disp { margin-bottom: 12px; }
+.cal-disp-topo { display: flex; align-items: center; justify-content: space-between; margin-bottom: 6px; }
+.cal-disp-topo strong { font-family: var(--font-display); color: var(--verde); font-size: 1.05rem; text-transform: capitalize; }
+.cal-disp-topo button { background: var(--verde); color: #fff; border: none; border-radius: 50%; width: 32px; height: 32px; font-size: 1.1rem; cursor: pointer; line-height: 1; }
+.cal-disp-sem, .cal-disp-dias { display: grid; grid-template-columns: repeat(7, 1fr); gap: 4px; }
+.cal-disp-sem span { text-align: center; font-size: .72rem; color: #777; padding-bottom: 2px; }
+.cal-dia { position: relative; aspect-ratio: 1; min-height: 38px; border: 2px solid transparent; border-radius: 10px; background: #fff; color: #333; font-size: .85rem; font-weight: 600; cursor: pointer; padding: 0; border-color: rgba(212,175,55,.25); }
+.cal-dia.passado { background: #cfe8c4; color: #3f5122; }
+.cal-dia.atend { background: #ffd9a8; color: #8a4b00; }
+.cal-dia.bloq { background: #d6d6d6; color: #666; text-decoration: line-through; }
+.cal-dia.hoje { border-color: var(--verde); }
+.cal-dia.sel { border-color: #222; box-shadow: 0 0 0 2px rgba(0,0,0,.15); }
+.cal-dia.vazio { visibility: hidden; pointer-events: none; }
+.cal-dia .qtd { position: absolute; top: 2px; right: 4px; font-size: .62rem; font-weight: 700; background: #e67e22; color: #fff; border-radius: 50px; padding: 0 5px; line-height: 1.4; }
+.cal-dia.passado .qtd { background: #6b8f5b; }
+.cal-dia .parcial { position: absolute; bottom: 4px; left: 50%; transform: translateX(-50%); width: 6px; height: 6px; border-radius: 50%; background: #888; }
+.cal-disp-legenda { display: flex; flex-wrap: wrap; gap: 4px 12px; margin-top: 8px; font-size: .74rem; color: #555; }
+.cal-disp-legenda i { display: inline-block; width: 12px; height: 12px; border-radius: 3px; margin-right: 4px; vertical-align: -1px; border: 1px solid rgba(0,0,0,.15); }
+.cal-disp-legenda .passado { background: #cfe8c4; } .cal-disp-legenda .atend { background: #ffd9a8; }
+.cal-disp-legenda .livre { background: #fff; } .cal-disp-legenda .bloq { background: #d6d6d6; }
 
 .modal-content h2 {
   font-family: var(--font-display);

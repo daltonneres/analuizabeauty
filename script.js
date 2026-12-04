@@ -1154,8 +1154,8 @@ async function showCalendar(opts = {}) {
   const currentYear = today.getFullYear();
   const currentDay = today.getDate();
 
-  // --- Meses disponíveis: só dá para agendar até 3 meses à frente (atualiza sozinho) ---
-  const MESES_ANTECEDENCIA = 3;
+  // --- Meses disponíveis: só dá para agendar até 6 meses à frente (atualiza sozinho) ---
+  const MESES_ANTECEDENCIA = 6;
   const limiteAgendamento = new Date(currentYear, currentMonth + MESES_ANTECEDENCIA, currentDay);
   const nomesMeses = ["Janeiro", "Fevereiro", "Março", "Abril", "Maio", "Junho",
     "Julho", "Agosto", "Setembro", "Outubro", "Novembro", "Dezembro"];

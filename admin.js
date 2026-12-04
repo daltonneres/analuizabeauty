@@ -620,8 +620,13 @@ function renderListasBloqueios(config) {
     const btn = document.createElement("button");
     btn.textContent = "Liberar";
     btn.onclick = async () => {
-      await setDoc(dispRef, { diasBloqueados: arrayRemove(data) }, { merge: true });
-      abrirModalDisponibilidade();
+      try {
+        await setDoc(dispRef, { diasBloqueados: arrayRemove(data) }, { merge: true });
+        atualizarDisponibilidadeTela();
+      } catch (e) {
+        console.error("Erro ao liberar dia:", e);
+        alert("⚠️ Não consegui liberar o dia: " + (e?.message || e));
+      }
     };
     li.appendChild(btn);
     listaDiasBloqueados.appendChild(li);
@@ -635,8 +640,13 @@ function renderListasBloqueios(config) {
       const btn = document.createElement("button");
       btn.textContent = "Liberar";
       btn.onclick = async () => {
-        await setDoc(dispRef, { horariosBloqueados: { [data]: arrayRemove(hora) } }, { merge: true });
-        abrirModalDisponibilidade();
+        try {
+          await setDoc(dispRef, { horariosBloqueados: { [data]: arrayRemove(hora) } }, { merge: true });
+          atualizarDisponibilidadeTela();
+        } catch (e) {
+          console.error("Erro ao liberar horário:", e);
+          alert("⚠️ Não consegui liberar o horário: " + (e?.message || e));
+        }
       };
       li.appendChild(btn);
       listaHorariosBloqueados.appendChild(li);
@@ -665,6 +675,12 @@ async function abrirModalDisponibilidade() {
   document.getElementById("fimNoite").value = config.periodos.noite.fim;
 
   renderListasBloqueios(config);
+  const campoDia = document.getElementById("agendaDiaData");
+  if (campoDia && !campoDia.value) {
+    const h = new Date();
+    campoDia.value = `${h.getFullYear()}-${String(h.getMonth() + 1).padStart(2, "0")}-${String(h.getDate()).padStart(2, "0")}`;
+  }
+  renderAgendaDia(config);
   modalDisponibilidade.style.display = "flex";
 }
 
@@ -711,7 +727,7 @@ if (btnDisponibilidade) {
     try {
       await setDoc(dispRef, { diasBloqueados: arrayUnion(data) }, { merge: true });
       document.getElementById("dataBloqueioDia").value = "";
-      abrirModalDisponibilidade();
+      atualizarDisponibilidadeTela();
     } catch (e) {
       console.error("Erro ao bloquear dia:", e);
       alert("⚠️ Erro ao bloquear: " + (e?.message || e));
@@ -726,7 +742,7 @@ if (btnDisponibilidade) {
       await setDoc(dispRef, { horariosBloqueados: { [data]: arrayUnion(hora) } }, { merge: true });
       document.getElementById("dataBloqueioHorario").value = "";
       document.getElementById("horaBloqueioHorario").value = "";
-      abrirModalDisponibilidade();
+      atualizarDisponibilidadeTela();
     } catch (e) {
       console.error("Erro ao bloquear horário:", e);
       alert("⚠️ Erro ao bloquear: " + (e?.message || e));
@@ -737,6 +753,219 @@ if (btnDisponibilidade) {
     if (e.target === modalDisponibilidade) modalDisponibilidade.style.display = "none";
   });
 }
+
+// --- Agenda do dia: bloquear/liberar um dia ou horários com um toque --- //
+const agendaDiaData = document.getElementById("agendaDiaData");
+const agendaDiaGrade = document.getElementById("agendaDiaGrade");
+const agendaDiaResumo = document.getElementById("agendaDiaResumo");
+const btnToggleDia = document.getElementById("btnToggleDia");
+const NOMES_DIA_SEMANA = ["domingo", "segunda-feira", "terça-feira", "quarta-feira", "quinta-feira", "sexta-feira", "sábado"];
+
+async function atualizarDisponibilidadeTela() {
+  const config = await carregarConfigDisponibilidade();
+  renderListasBloqueios(config);
+  renderAgendaDia(config);
+}
+
+async function renderAgendaDia(configRecebida, semCalendario) {
+  if (!agendaDiaData) return;
+  const data = agendaDiaData.value;
+  if (!semCalendario) renderCalendarioDisp(configRecebida);
+  agendaDiaGrade.innerHTML = "";
+  btnToggleDia.style.display = "none";
+  if (!data) {
+    agendaDiaResumo.textContent = "Escolha uma data para ver os horários.";
+    return;
+  }
+  agendaDiaResumo.textContent = "Carregando…";
+  const config = configRecebida || await carregarConfigDisponibilidade();
+
+  // Quem ocupa cada horário (agendamentos não cancelados e reservas ainda válidas)
+  const ocupadoPor = new Map();
+  try {
+    const [ocSnap, agSnap] = await Promise.all([
+      getDocs(query(collection(db, "horariosOcupados"), where("data", "==", data))),
+      getDocs(query(collection(db, "agendamentos"), where("data", "==", data)))
+    ]);
+    agSnap.forEach((d) => {
+      const ag = d.data();
+      if (ag.canceladoCliente || !ag.horario) return;
+      const nome = String(ag.nome || "").trim().split(/\s+/)[0] || "Cliente";
+      ocupadoPor.set(ag.horario, nome);
+    });
+    ocSnap.forEach((d) => {
+      const x = d.data();
+      if (!x.horario) return;
+      const venceu = x.expiraEm && new Date(x.expiraEm).getTime() <= Date.now();
+      if (venceu) return;
+      if (!ocupadoPor.has(x.horario)) ocupadoPor.set(x.horario, "Reservado");
+    });
+  } catch (e) {
+    console.error("Erro ao ler a agenda do dia:", e);
+    agendaDiaResumo.textContent = "⚠️ Não consegui ler os agendamentos deste dia: " + (e?.message || e);
+  }
+
+  const bloqueadosDia = new Set(config.horariosBloqueados?.[data] || []);
+  const diaBloqueado = (config.diasBloqueados || []).includes(data);
+  const diaSemana = new Date(`${data}T12:00:00`).getDay();
+  const semanaDesativada = config.diasSemana?.[diaSemana] === false;
+
+  // Horários da grade: períodos ativos + qualquer horário bloqueado fora deles (para poder liberar)
+  const horas = new Set();
+  [["manha"], ["tarde"], ["noite"]].forEach(([chave]) => {
+    const cfg = config.periodos?.[chave];
+    if (!cfg || cfg.ativo === false) return;
+    for (let h = Number(cfg.inicio); h <= Number(cfg.fim); h++) horas.add(`${String(h).padStart(2, "0")}:00`);
+  });
+  bloqueadosDia.forEach((h) => horas.add(h));
+
+  const nomeDia = NOMES_DIA_SEMANA[diaSemana];
+  const dataBr = data.split("-").reverse().join("/");
+  let resumo = `${dataBr} (${nomeDia}). `;
+  if (diaBloqueado) resumo += "🚫 Dia inteiro bloqueado: as clientes não conseguem agendar nesta data.";
+  else if (semanaDesativada) resumo += `⚠️ Toda ${nomeDia} está desativada em "Dias da semana em que atende" (acima). Marque a caixinha e salve para voltar a atender.`;
+  else resumo += "Toque num horário para bloquear ou liberar.";
+  agendaDiaResumo.textContent = resumo;
+
+  btnToggleDia.style.display = "";
+  btnToggleDia.textContent = diaBloqueado ? "✅ Liberar dia inteiro" : "🚫 Bloquear dia inteiro";
+  btnToggleDia.onclick = async () => {
+    if (!diaBloqueado && ocupadoPor.size && !confirm(`Já existem ${ocupadoPor.size} horário(s) agendado(s) neste dia. Eles continuam valendo; o bloqueio só impede novos agendamentos. Bloquear mesmo assim?`)) return;
+    try {
+      await setDoc(dispRef, { diasBloqueados: diaBloqueado ? arrayRemove(data) : arrayUnion(data) }, { merge: true });
+      atualizarDisponibilidadeTela();
+    } catch (e) {
+      console.error("Erro ao alterar o dia:", e);
+      alert("⚠️ Não consegui alterar o dia: " + (e?.message || e));
+    }
+  };
+
+  [...horas].sort().forEach((hora) => {
+    const btn = document.createElement("button");
+    btn.type = "button";
+    const bloqueado = bloqueadosDia.has(hora);
+    const ocupante = ocupadoPor.get(hora);
+    btn.className = "slot-dia" + (bloqueado ? " bloqueado" : ocupante ? " ocupado" : "");
+    if (bloqueado) {
+      btn.innerHTML = `${hora}<small>🚫 Bloqueado · toque p/ liberar</small>`;
+    } else if (ocupante) {
+      btn.disabled = true;
+      btn.innerHTML = `${hora}<small>📌 ${esc(ocupante)}</small>`;
+      btn.title = "Horário agendado. Se o atendimento for cancelado ou excluído, ele volta a ficar livre.";
+    } else {
+      btn.innerHTML = `${hora}<small>✅ Livre · toque p/ bloquear</small>`;
+    }
+    if (!btn.disabled) {
+      btn.onclick = async () => {
+        btn.disabled = true;
+        try {
+          await setDoc(dispRef, { horariosBloqueados: { [data]: bloqueado ? arrayRemove(hora) : arrayUnion(hora) } }, { merge: true });
+          atualizarDisponibilidadeTela();
+        } catch (e) {
+          console.error("Erro ao alterar o horário:", e);
+          alert("⚠️ Não consegui alterar o horário: " + (e?.message || e));
+          btn.disabled = false;
+        }
+      };
+    }
+    agendaDiaGrade.appendChild(btn);
+  });
+}
+
+// --- Calendário visual da disponibilidade --- //
+let calDispMes = null; // { ano, mes }
+const calDispDias = document.getElementById("calDispDias");
+const calDispTitulo = document.getElementById("calDispTitulo");
+const NOMES_MESES_DISP = ["janeiro", "fevereiro", "março", "abril", "maio", "junho", "julho", "agosto", "setembro", "outubro", "novembro", "dezembro"];
+const isoDisp = (a, m, d) => `${a}-${String(m + 1).padStart(2, "0")}-${String(d).padStart(2, "0")}`;
+
+function posicionarCalendarioNoDia(iso) {
+  const [a, m] = iso.split("-").map(Number);
+  calDispMes = { ano: a, mes: m - 1 };
+}
+
+async function renderCalendarioDisp(configRecebida) {
+  if (!calDispDias || !agendaDiaData) return;
+  if (!calDispMes) {
+    if (agendaDiaData.value) posicionarCalendarioNoDia(agendaDiaData.value);
+    else { const h = new Date(); calDispMes = { ano: h.getFullYear(), mes: h.getMonth() }; }
+  }
+  const { ano, mes } = calDispMes;
+  calDispTitulo.textContent = `${NOMES_MESES_DISP[mes]} de ${ano}`;
+  const config = configRecebida || await carregarConfigDisponibilidade();
+
+  // Atendimentos do mês: horários por dia (agendamentos ativos + reservas ainda válidas)
+  const porDia = new Map();
+  const marcar = (data, horario) => {
+    if (!data || !horario) return;
+    if (!porDia.has(data)) porDia.set(data, new Set());
+    porDia.get(data).add(horario);
+  };
+  const ini = isoDisp(ano, mes, 1), fim = isoDisp(ano, mes, 31);
+  try {
+    const [ag, oc] = await Promise.all([
+      getDocs(query(collection(db, "agendamentos"), where("data", ">=", ini), where("data", "<=", fim))),
+      getDocs(query(collection(db, "horariosOcupados"), where("data", ">=", ini), where("data", "<=", fim)))
+    ]);
+    ag.forEach((d) => { const x = d.data(); if (!x.canceladoCliente) marcar(x.data, x.horario); });
+    oc.forEach((d) => {
+      const x = d.data();
+      if (x.expiraEm && new Date(x.expiraEm).getTime() <= Date.now()) return;
+      marcar(x.data, x.horario);
+    });
+  } catch (e) {
+    console.error("Erro ao carregar o calendário:", e);
+  }
+  // Se o usuário trocou de mês durante o carregamento, não desenha o mês antigo
+  if (calDispMes.ano !== ano || calDispMes.mes !== mes) return;
+
+  const hoje = new Date();
+  const hojeISO = isoDisp(hoje.getFullYear(), hoje.getMonth(), hoje.getDate());
+  const primeiro = new Date(ano, mes, 1).getDay();
+  const ultimo = new Date(ano, mes + 1, 0).getDate();
+  calDispDias.innerHTML = "";
+  for (let i = 0; i < primeiro; i++) {
+    const v = document.createElement("span"); v.className = "cal-dia vazio"; calDispDias.appendChild(v);
+  }
+  for (let d = 1; d <= ultimo; d++) {
+    const iso = isoDisp(ano, mes, d);
+    const dow = new Date(ano, mes, d).getDay();
+    const qtd = porDia.get(iso)?.size || 0;
+    const passado = iso < hojeISO;
+    const bloqueado = (config.diasBloqueados || []).includes(iso) || config.diasSemana?.[dow] === false;
+    const parcial = (config.horariosBloqueados?.[iso] || []).length > 0;
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = "cal-dia" + (passado ? " passado" : bloqueado ? " bloq" : qtd ? " atend" : "")
+      + (iso === hojeISO ? " hoje" : "") + (iso === agendaDiaData.value ? " sel" : "");
+    btn.dataset.iso = iso;
+    btn.innerHTML = `${d}${qtd ? `<span class="qtd">${qtd}</span>` : ""}${parcial && !bloqueado ? '<span class="parcial"></span>' : ""}`;
+    const estado = passado ? "já passou" : bloqueado ? "bloqueado" : qtd ? `${qtd} atendimento(s)` : "livre";
+    btn.setAttribute("aria-label", `${d} de ${NOMES_MESES_DISP[mes]}: ${estado}${parcial ? ", com horários bloqueados" : ""}`);
+    btn.title = estado + (parcial ? " · tem horários bloqueados" : "");
+    btn.onclick = () => {
+      agendaDiaData.value = iso;
+      calDispDias.querySelectorAll(".cal-dia.sel").forEach((x) => x.classList.remove("sel"));
+      btn.classList.add("sel");
+      renderAgendaDia(undefined, true);
+    };
+    calDispDias.appendChild(btn);
+  }
+}
+
+function mudarMesCalDisp(delta) {
+  if (!calDispMes) return;
+  const d = new Date(calDispMes.ano, calDispMes.mes + delta, 1);
+  calDispMes = { ano: d.getFullYear(), mes: d.getMonth() };
+  renderCalendarioDisp();
+}
+document.getElementById("calDispAnt")?.addEventListener("click", () => mudarMesCalDisp(-1));
+document.getElementById("calDispProx")?.addEventListener("click", () => mudarMesCalDisp(1));
+
+if (agendaDiaData) agendaDiaData.addEventListener("change", () => {
+  if (agendaDiaData.value) posicionarCalendarioNoDia(agendaDiaData.value);
+  renderAgendaDia();
+});
 
 // --- Sincroniza a coleção pública "horariosOcupados" (sem dados pessoais) ---
 // usada pelo chat do site para saber quais horários já não estão mais livres.
